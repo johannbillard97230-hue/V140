@@ -72,7 +72,14 @@ export function isDateAllowed(date: Date): boolean {
     return true;
   }
 
-  // November 2026 and beyond: all dates open
+  // November 2026: block 19
+  if (date.getFullYear() === 2026 && date.getMonth() === 10) {
+    const day = date.getDate();
+    if (day === 19) return false;
+    return true;
+  }
+
+  // December 2026 and beyond: all dates open
   return true;
 }
 

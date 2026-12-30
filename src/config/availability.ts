@@ -86,10 +86,10 @@ export function isDateAllowed(date: Date): boolean {
     return true;
   }
 
-  // January 2027: block 1-2
+  // January 2027: block 1-3
   if (date.getFullYear() === 2027 && date.getMonth() === 0) {
     const day = date.getDate();
-    if (day === 1 || day === 2) return false;
+    if (day === 1 || day === 2 || day === 3) return false;
     return true;
   }
 

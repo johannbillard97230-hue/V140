@@ -67,6 +67,7 @@ export function BookingForm() {
     startTime: '06:00',
     endTime: '18:00',
     returnFlightNumber: '',
+    returnFlightDestination: '',
     parkingType: 'outdoor',
     newsletter: false,
     evCharging: false,
@@ -247,11 +248,16 @@ export function BookingForm() {
 
   const navigate = useNavigate();
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const days = calculateDays();
     const price = calculatePrice();
+    const prepId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : 'pre-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
 
     const bookingData = {
+      prepId,
       firstName: formData.firstName,
       lastName: formData.lastName,
       email: formData.email,
@@ -264,6 +270,7 @@ export function BookingForm() {
       startTime: formData.startTime,
       endTime: formData.endTime,
       returnFlightNumber: formData.returnFlightNumber,
+      returnFlightDestination: formData.returnFlightDestination,
       travelers: formData.travelers,
       bags: formData.bags,
       billingAddress: formData.billingAddress,
@@ -275,9 +282,27 @@ export function BookingForm() {
       evCharging: formData.evCharging,
     };
 
+    // 1) Sauvegarde locale : le récapitulatif WhatsApp survit même à une coupure réseau.
     localStorage.setItem('bookingData', JSON.stringify(bookingData));
-    localStorage.removeItem('paymentInitiated');
-    navigate('/payment');
+    try { sessionStorage.removeItem('pre_reserve_done'); } catch { /* ignore */ }
+
+    // 2) Enregistrement serveur + email (INDÉPENDANT de WhatsApp).
+    //    Une défaillance ne bloque JAMAIS la suite : /success retentera une fois.
+    try {
+      const resp = await fetch('/api/pre-reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bookingData),
+      });
+      if (resp.ok) {
+        try { sessionStorage.setItem('pre_reserve_done', prepId); } catch { /* ignore */ }
+      }
+    } catch (err) {
+      console.error('[FDP-FORM] enregistrement serveur indisponible — la page de confirmation réessaiera', err);
+    }
+
+    // 3) Page de confirmation (WhatsApp). Plus AUCUNE étape Mollie.
+    navigate('/success');
   };
 
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -380,6 +405,21 @@ export function BookingForm() {
                 />
               </div>
               {errors.returnFlightNumber && <p className="text-red-500 text-xs mt-1">{errors.returnFlightNumber}</p>}
+            </div>
+
+            <div>
+              <Label className="text-gray-700 mb-2 block">
+                Destination du vol retour <span className="text-gray-400 text-xs font-normal">(optionnel)</span>
+              </Label>
+              <div className="relative">
+                <Plane className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Input
+                  placeholder="Ex: Porto, Marrakech, Dublin..."
+                  value={formData.returnFlightDestination}
+                  onChange={(e) => updateFormData('returnFlightDestination', e.target.value)}
+                  className="pl-10"
+                />
+              </div>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-6">
@@ -801,7 +841,7 @@ export function BookingForm() {
                   onClick={handleSubmit}
                   className="bg-gradient-to-r from-green-500 to-emerald-600 text-white"
                 >
-                  Confirmer la réservation
+                  Envoyer ma pré-réservation
                   <Check className="w-4 h-4 ml-2" />
                 </Button>
               )}

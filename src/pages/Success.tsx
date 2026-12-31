@@ -2,97 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle, MessageCircle, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { buildWhatsAppUrl, buildGenericWhatsAppUrl, BookingData } from '@/lib/bookingMessage';
 
-interface BookingData {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  startDate: string;
-  endDate: string;
-  days: number;
-  startTime: string;
-  endTime: string;
-  returnFlightNumber: string;
-  travelers: number;
-  bags: number;
-  licensePlate: string;
-  carModel: string;
-  billingAddress: string;
-  billingPostalCode: string;
-  billingCity: string;
-  parkingType: string;
-  price: number;
-  newsletter: boolean;
-  evCharging?: boolean;
-}
-
-function buildWhatsAppUrl(data: BookingData): string {
-  const days = data.days;
-  const basePrice = 7 + (days - 1) * 6;
-
-  const lines = [
-    'Nouvelle demande de reservation Free Day Parking Beauvais',
-    '',
-    'Paiement : Confirmé',
-    '',
-    '--- CLIENT ---',
-    'Nom : ' + data.lastName,
-    'Prénom : ' + data.firstName,
-    'Email : ' + data.email,
-    'Téléphone : ' + (data.phone || 'Non renseigné'),
-    'Adresse de facturation : ' + data.billingAddress + ', ' + data.billingPostalCode + ' ' + data.billingCity,
-    '',
-    '--- DATES ---',
-    'Dates : ' + data.startDate + ' - ' + data.endDate,
-    'Durée : ' + days + ' jours',
-    '',
-    'Décollage à Beauvais : ' + data.startTime,
-    'Atterrissage à Beauvais : ' + data.endTime,
-    'Numéro de vol retour : ' + data.returnFlightNumber,
-    'Voyageurs : ' + data.travelers,
-    'Bagages en soute : ' + data.bags,
-    '',
-    'Newsletter : ' + (data.newsletter ? 'Oui (-2 jours offerts)' : 'Non'),
-    'Recharge électrique avant votre retour de voyage : ' + (data.evCharging ? 'OUI (+18€)' : 'NON'),
-    '',
-    '--- DÉTAIL DU PRIX ---',
-    'Parking (' + days + ' jours) : ' + basePrice + '€',
-  ];
-
-  if (days < 7) {
-    lines.push('Forfait Parking court séjour (1 à 6 jours) : 10€');
-  } else {
-    lines.push('Navette aller/retour : Gratuite');
-    lines.push('1 jour offert : -6€');
-  }
-
-  if (data.newsletter) {
-    lines.push('Newsletter (2 jours offerts) : -12€');
-  }
-
-  if (data.evCharging) {
-    lines.push('Condition : le client doit laisser les clés de son véhicule et le câble de recharge d\'origine.');
-  }
-
-  lines.push('');
-  lines.push('PRIX TOTAL : ' + data.price + '€');
-
-  const message = encodeURIComponent(lines.join('\n'));
-  return 'https://wa.me/33689826515?text=' + message;
-}
-
-function buildGenericWhatsAppUrl(): string {
-  const message = encodeURIComponent(
-    'Bonjour ! Je viens de finaliser ma réservation sur freedayparkingbeauvais.com et je souhaite confirmer les détails avec vous.'
-  );
-  return 'https://wa.me/33689826515?text=' + message;
-}
-
-// Garde anti-rejeu : une seule tentative de redirection automatique par réservation.
-// sessionStorage (et non localStorage) : la portée est limitée à l'onglet en cours.
+// Garde anti-rejeu : une seule tentative de redirection automatique par pré-réservation.
 const WA_REDIRECT_FLAG = 'wa_auto_redirect_done';
-const AUTO_REDIRECT_DELAY = 6; // secondes affichées avant la tentative automatique
+// Anti-doublon email : le formulaire pose ce flag après un enregistrement serveur réussi.
+const PRE_RESERVE_FLAG = 'pre_reserve_done';
+const AUTO_REDIRECT_DELAY = 6;
 
 export default function SuccessPage() {
   const navigate = useNavigate();
@@ -102,8 +18,7 @@ export default function SuccessPage() {
   const [autoState, setAutoState] = useState<'pending' | 'fired' | 'disabled'>('pending');
   const whatsappUrlRef = useRef('');
 
-  // 1) Chargement des données — bookingData est CONSERVÉ dans localStorage :
-  //    le bouton de secours doit rester fonctionnel même si la redirection échoue.
+  // 1) Chargement des données + sécurisation email.
   useEffect(() => {
     const stored = localStorage.getItem('bookingData');
     let url = '';
@@ -112,66 +27,71 @@ export default function SuccessPage() {
         const bookingData: BookingData = JSON.parse(stored);
         setData(bookingData);
         url = buildWhatsAppUrl(bookingData);
-        console.info('[FDP-SUCCESS] réservation chargée et URL WhatsApp générée');
+        console.info('[FDP-SUCCESS] pré-réservation chargée et URL WhatsApp générée');
+
+        // Si le formulaire n'a pas confirmé l'enregistrement serveur (réseau coupé
+        // au submit), on retente UNE fois — idempotence garantie par prepId.
+        let reserveOk = '';
+        try { reserveOk = sessionStorage.getItem(PRE_RESERVE_FLAG) || ''; } catch { /* ignore */ }
+        if (bookingData.prepId && reserveOk !== bookingData.prepId) {
+          try {
+            fetch('/api/pre-reserve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(bookingData),
+            })
+              .then((r) => { if (r.ok) { try { sessionStorage.setItem(PRE_RESERVE_FLAG, bookingData.prepId!); } catch { /* ignore */ } } })
+              .catch((err) => console.error('[FDP-SUCCESS] réessaie enregistrement :', err));
+          } catch (err) { console.error('[FDP-SUCCESS] réessaie enregistrement :', err); }
+        }
       } catch (error) {
-        console.error('[FDP-SUCCESS] données de réservation illisibles, URL générique utilisée', error);
+        console.error('[FDP-SUCCESS] données illisibles, URL générique utilisée', error);
         url = buildGenericWhatsAppUrl();
       }
     } else {
-      console.info('[FDP-SUCCESS] aucune donnée localStorage, URL générique utilisée');
       url = buildGenericWhatsAppUrl();
     }
     whatsappUrlRef.current = url;
     setDataLoaded(true);
   }, []);
 
-  // 2) Redirection automatique différée, une seule fois, historique préservé.
-  //    window.location.href (et non replace) : si la redirection est bloquée,
-  //    le bouton "retour" du navigateur ramène sur cette page avec le bouton de secours.
+  // 2) Redirection automatique WhatsApp, une seule fois, historique préservé.
   useEffect(() => {
     let alreadyAttempted = false;
-    try {
-      alreadyAttempted = sessionStorage.getItem(WA_REDIRECT_FLAG) === '1';
-    } catch { /* sessionStorage indisponible : on tente quand même, une fois */ }
+    try { alreadyAttempted = sessionStorage.getItem(WA_REDIRECT_FLAG) === '1'; } catch { /* on tente une fois */ }
 
     if (alreadyAttempted) {
       setAutoState('disabled');
-      console.info('[FDP-SUCCESS] redirection auto déjà tentée sur cette réservation — bouton de secours uniquement');
+      console.info('[FDP-SUCCESS] redirection auto déjà tentée — bouton de secours uniquement');
       return;
     }
     if (countdown > 0) {
       const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
       return () => clearTimeout(timer);
     }
-    try {
-      sessionStorage.setItem(WA_REDIRECT_FLAG, '1');
-    } catch { /* ignore */ }
+    try { sessionStorage.setItem(WA_REDIRECT_FLAG, '1'); } catch { /* ignore */ }
     setAutoState('fired');
-    // Une TENTATIVE de redirection : le navigateur ne confirme jamais l'ouverture réelle de WhatsApp.
     console.info('[FDP-SUCCESS] tentative de redirection automatique WhatsApp');
     window.location.href = whatsappUrlRef.current || buildGenericWhatsAppUrl();
   }, [countdown]);
 
-  // 3) Bouton de secours : interaction directe = contourne les bloqueurs de redirection.
+  // 3) Bouton de secours : interaction directe = contourne les bloqueurs.
   const handleOpenWhatsApp = () => {
-    try {
-      sessionStorage.setItem(WA_REDIRECT_FLAG, '1');
-    } catch { /* ignore */ }
+    try { sessionStorage.setItem(WA_REDIRECT_FLAG, '1'); } catch { /* ignore */ }
     console.info('[FDP-SUCCESS] ouverture WhatsApp via bouton (geste utilisateur)');
     window.location.href = whatsappUrlRef.current || buildGenericWhatsAppUrl();
   };
 
   const handleGoHome = () => {
-    // Nettoyage uniquement sur action explicite de l'utilisateur
     try {
       localStorage.removeItem('bookingData');
       sessionStorage.removeItem(WA_REDIRECT_FLAG);
+      sessionStorage.removeItem(PRE_RESERVE_FLAG);
     } catch { /* ignore */ }
     navigate('/');
   };
 
-  // Page de secours si aucune donnée (visite directe, données perdues) :
-  // jamais d'éjection silencieuse, jamais de faux récapitulatif.
+  // État sans données.
   if (dataLoaded && !data) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-green-50 to-white p-4">
@@ -186,15 +106,15 @@ export default function SuccessPage() {
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">Merci !</h1>
           <p className="text-lg text-gray-600 mb-6">
-            Si vous venez de réserver, votre paiement est confirmé. Confirmez votre réservation
-            sur WhatsApp pour recevoir les détails pratiques.
+            Si vous venez d'envoyer une pré-réservation, nous l'avons bien reçue.
+            Nous vous recontactons rapidement pour la confirmer.
           </p>
           <motion.button
             onClick={handleOpenWhatsApp}
             className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-3 text-lg"
           >
             <MessageCircle className="w-6 h-6" />
-            Confirmer ma réservation sur WhatsApp
+            M'envoyer vers WhatsApp
             <ArrowRight className="w-5 h-5" />
           </motion.button>
           <button
@@ -237,76 +157,56 @@ export default function SuccessPage() {
         </motion.div>
 
         <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
-          Merci ! Votre reservation est confirmée.
+          Pré-réservation envoyée !
         </h1>
 
         <p className="text-lg text-gray-600 mb-2">
-          Votre paiement de <strong className="text-green-600">{data.price} €</strong> a été reçu.
+          Nous avons bien reçu votre demande pour <strong className="text-green-600">{data.price} €</strong>.
+        </p>
+        <p className="text-base text-gray-500 mb-6">
+          Elle n'est pas encore une réservation confirmée : nous vérifions la disponibilité
+          et vous envoyons ensuite le lien de paiement. Réponse rapide garantie.
         </p>
 
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 text-left mt-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Récapitulatif</h2>
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 text-left">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Récapitulatif de votre demande</h2>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-500">Client</span>
-              <span className="font-medium">{data.firstName} {data.lastName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">Dates</span>
-              <span className="font-medium">{data.startDate} - {data.endDate}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">Durée</span>
-              <span className="font-medium">{data.days} jours</span>
-            </div>
-            <div className="border-t pt-2 mt-2 flex justify-between">
-              <span className="text-gray-900 font-semibold">Montant payé</span>
-              <span className="text-green-600 font-bold">{data.price} €</span>
-            </div>
+            <div className="flex justify-between"><span className="text-gray-500">Client</span><span className="font-medium">{data.firstName} {data.lastName}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Dates</span><span className="font-medium">{data.startDate} - {data.endDate}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Durée</span><span className="font-medium">{data.days} jours</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Vol retour</span><span className="font-medium">{data.returnFlightNumber}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Voyageurs</span><span className="font-medium">{data.travelers}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Bagages en soute</span><span className="font-medium">{data.bags}</span></div>
           </div>
         </div>
 
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.5 }}
-          className="space-y-4"
+        <p className="text-sm text-gray-500 mb-3">
+          {autoState === 'pending'
+            ? `Pour accélérer le traitement, vous pouvez aussi nous transmettre votre récapitulatif sur WhatsApp — ouverture automatique dans ${countdown} s…`
+            : autoState === 'fired'
+              ? "Si WhatsApp ne s'est pas ouvert, utilisez le bouton ci-dessous."
+              : 'Vous pouvez nous transmettre votre récapitulatif sur WhatsApp :'}
+        </p>
+
+        <motion.button
+          onClick={handleOpenWhatsApp}
+          className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-3 text-lg"
         >
-          <p className="text-gray-500 text-sm" aria-live="polite">
-            {autoState === 'pending' && countdown > 0 && (
-              <>Ouverture automatique de WhatsApp dans <strong>{countdown} s</strong>…</>
-            )}
-            {autoState === 'fired' && (
-              <>Si WhatsApp ne s'est pas ouvert, utilisez le bouton ci-dessous.</>
-            )}
-            {autoState === 'disabled' && (
-              <>Cliquez sur le bouton ci-dessous pour ouvrir WhatsApp.</>
-            )}
-          </p>
+          <MessageCircle className="w-6 h-6" />
+          Envoyer mon récapitulatif sur WhatsApp
+          <ArrowRight className="w-5 h-5" />
+        </motion.button>
 
-          <motion.button
-            initial={{ scale: 0.9 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.3, type: 'spring' }}
-            onClick={handleOpenWhatsApp}
-            className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-3 text-lg"
-          >
-            <MessageCircle className="w-6 h-6" />
-            Confirmer ma réservation sur WhatsApp
-            <ArrowRight className="w-5 h-5" />
-          </motion.button>
+        <p className="mt-3 text-xs text-gray-400">
+          Une copie de votre demande nous est également parvenue par email — aucune action requise.
+        </p>
 
-          <p className="text-xs text-gray-400">
-            Votre réservation reste confirmée même si WhatsApp ne s'ouvre pas.
-          </p>
-
-          <button
-            onClick={handleGoHome}
-            className="mt-4 text-gray-500 hover:text-gray-700 text-sm underline"
-          >
-            Retour à l'accueil
-          </button>
-        </motion.div>
+        <button
+          onClick={handleGoHome}
+          className="mt-4 text-gray-500 hover:text-gray-700 text-sm underline"
+        >
+          Retour à l'accueil
+        </button>
       </motion.div>
     </div>
   );

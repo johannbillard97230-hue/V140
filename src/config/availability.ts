@@ -72,9 +72,9 @@ export function isDateAllowed(date: Date): boolean {
     return true;
   }
 
-  // January 2027: block the 5th
+  // January 2027: block the 1st-5th
   if (date.getFullYear() === 2027 && date.getMonth() === 0) {
-    if (date.getDate() === 5) return false;
+    if (date.getDate() >= 1 && date.getDate() <= 5) return false;
     return true;
   }
 

@@ -409,7 +409,7 @@ export function BookingForm() {
 
             <div>
               <Label className="text-gray-700 mb-2 block">
-                Destination du vol retour <span className="text-gray-400 text-xs font-normal">(optionnel)</span>
+                Destination <span className="text-gray-400 text-xs font-normal">(optionnel)</span>
               </Label>
               <div className="relative">
                 <Plane className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

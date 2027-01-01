@@ -58,9 +58,9 @@ export function buildBookingMessage(data: BookingData): string {
     'Numéro de vol retour : ' + data.returnFlightNumber,
   ];
 
-  // Destination du vol retour : uniquement si renseignée (jamais fabriquée).
+  // Destination : uniquement si renseignée (jamais fabriquée).
   if (data.returnFlightDestination && data.returnFlightDestination.trim() !== '') {
-    lines.push('Destination du vol retour : ' + data.returnFlightDestination.trim());
+    lines.push('Destination : ' + data.returnFlightDestination.trim());
   }
 
   lines.push(

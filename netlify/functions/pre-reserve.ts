@@ -3,8 +3,10 @@
 // email une copie EXACTE du récapitulatif WhatsApp (même constructeur).
 // Idempotent (clé client) : un double clic ne crée pas de doublon.
 // Variables Netlify requises :
-//   BREVO_API_KEY    — clé API Brevo (https://www.brevo.com, gratuit 300/jour)
-//   BOOKING_EMAIL_TO — destinataire (défaut : johannbillard97230@gmail.com)
+//   BREVO_API_KEY          — clé API Brevo (https://www.brevo.com, gratuit 300/jour)
+//   BOOKING_EMAIL_TO       — destinataire (défaut : johannbillard97230@gmail.com)
+//   NETLIFY_BLOBS_SITE_ID  — Site ID Netlify (fix MissingBlobsEnvironmentError)
+//   NETLIFY_BLOBS_TOKEN    — personal access token Netlify (fix MissingBlobsEnvironmentError)
 // ============================================================
 
 import { getStore } from '@netlify/blobs';
@@ -13,6 +15,17 @@ import { buildBookingMessage, BookingData } from '../../src/lib/bookingMessage';
 const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 const RECIPIENT = process.env.BOOKING_EMAIL_TO || 'johannbillard97230@gmail.com';
 const STORE_NAME = 'pre-reservations';
+
+// Fix MissingBlobsEnvironmentError : si le runtime n'injecte pas le contexte
+// Blobs automatiquement, on passe siteID + token explicitement (variables Netlify).
+function getPreReservationsStore() {
+  const siteID = process.env.NETLIFY_BLOBS_SITE_ID;
+  const token = process.env.NETLIFY_BLOBS_TOKEN;
+  if (siteID && token) {
+    return getStore({ name: STORE_NAME, siteID, token });
+  }
+  return getStore(STORE_NAME);
+}
 
 function isValidBooking(data: any): data is BookingData {
   if (!data || typeof data !== 'object') return false;
@@ -74,7 +87,7 @@ export const handler = async (event: any) => {
       ? data.prepId.trim()
       : 'srv-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
 
-  const store = getStore(STORE_NAME);
+  const store = getPreReservationsStore();
 
   // ── IDEMPOTENCE : déjà enregistrée (double clic / retry) → on ne refait rien. ──
   const existing: any = await store.get(id, { type: 'json' }).catch(() => null);

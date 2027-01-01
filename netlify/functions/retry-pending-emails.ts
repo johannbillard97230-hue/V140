@@ -2,7 +2,8 @@
 // retry-pending-emails — Function Netlify planifiée (toutes les heures).
 // Reprend les pré-réservations dont l'email est resté en "pending"
 // (Brevo indisponible au moment de la demande) et retente l'envoi.
-// Variable requise : BREVO_API_KEY (même que pre-reserve).
+// Variables requises : BREVO_API_KEY (même que pre-reserve),
+//   NETLIFY_BLOBS_SITE_ID + NETLIFY_BLOBS_TOKEN (fix MissingBlobsEnvironmentError)
 // ============================================================
 
 import { getStore } from '@netlify/blobs';
@@ -14,6 +15,17 @@ const STORE_NAME = 'pre-reservations';
 const MAX_PER_RUN = 10;
 
 export const config = { schedule: '@hourly' };
+
+// Fix MissingBlobsEnvironmentError : identifiants explicites si le contexte
+// Blobs n'est pas injecté par le runtime.
+function getPreReservationsStore() {
+  const siteID = process.env.NETLIFY_BLOBS_SITE_ID;
+  const token = process.env.NETLIFY_BLOBS_TOKEN;
+  if (siteID && token) {
+    return getStore({ name: STORE_NAME, siteID, token });
+  }
+  return getStore(STORE_NAME);
+}
 
 async function sendBrevo(message: string, subject: string) {
   const apiKey = process.env.BREVO_API_KEY;
@@ -34,7 +46,7 @@ async function sendBrevo(message: string, subject: string) {
 }
 
 export const handler = async () => {
-  const store = getStore(STORE_NAME);
+  const store = getPreReservationsStore();
   const { blobs } = await store.list();
   let resent = 0, failed = 0;
 

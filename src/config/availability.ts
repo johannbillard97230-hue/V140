@@ -65,35 +65,20 @@ export function isDateAllowed(date: Date): boolean {
     return septemberAllowedRanges.some((range) => date >= range.from && date <= range.to);
   }
 
-  // October 2026: block 1, 7-11, 22 (12-31 open except 22)
+  // October 2026: block 1, 7-11 (12-31 open)
   if (date.getFullYear() === 2026 && date.getMonth() === 9) {
     const day = date.getDate();
-    if (day === 1 || (day >= 7 && day <= 11) || day === 22 || day === 26 || day === 27 || day === 30 || day === 31) return false;
+    if (day === 1 || (day >= 7 && day <= 11)) return false;
     return true;
   }
 
-  // November 2026: block 19
-  if (date.getFullYear() === 2026 && date.getMonth() === 10) {
-    const day = date.getDate();
-    if (day === 19) return false;
-    return true;
-  }
-
-  // December 2026: block 1, 23, 24-29
-  if (date.getFullYear() === 2026 && date.getMonth() === 11) {
-    const day = date.getDate();
-    if (day === 1 || day === 23 || (day >= 24 && day <= 31)) return false;
-    return true;
-  }
-
-  // January 2027: block 1-3
+  // January 2027: block the 5th
   if (date.getFullYear() === 2027 && date.getMonth() === 0) {
-    const day = date.getDate();
-    if (day === 1 || day === 2 || day === 3) return false;
+    if (date.getDate() === 5) return false;
     return true;
   }
 
-  // February 2027 and beyond: all dates open
+  // November 2026 and beyond: all dates open
   return true;
 }
 

@@ -12,7 +12,7 @@ const navItems = [
 ];
 
 const externalLinks = [
-  { label: 'YouTube', href: 'https://www.freedayparkingbeauvais.com/youtube-location-parking-beauvais-25-euros-les-7-jours', icon: Youtube },
+  { label: 'YouTube', href: 'https://www.youtube.com/@FreeDayParkingBeauvais', icon: Youtube },
 ];
 
 export function Navbar() {
